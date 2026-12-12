@@ -123,40 +123,175 @@ function productPicture(product) {
     return picture;
 }
 
-// Groups product sizes in Staff POS, applies search or category filters and paginates the grouped results.
+/// Render POS catalog with FEFO
 function renderCatalog() {
+
     const category = categorySelect.value;
-    const query = posSearch.value.trim().toLowerCase();
-    const variants = products.map(product => ({
-        id: product[6], name: product[0], label: productLabel(product), category: product[1],
-        unit: product[8]?.unit ?? '', price: product[2], stock: product[3], lowStock: isLowStock(product), product
-    }));
-    const matching = groupCatalogVariants(variants, variant => (!category || variant.category === category) &&
-        (variant.label.toLowerCase().includes(query) || productBarcodes(variant.product).some(code => code.toLowerCase().includes(query))),
-    posVariantSelections);
-    const maxPage = Math.max(1, Math.ceil(matching.length / 6));
-    catalogPage = Math.min(catalogPage, maxPage);
-    const start = (catalogPage - 1) * 6;
-    const grid = retail('#catalog-products');
-    grid.dataset.layout = catalogLayout;
-    grid.replaceChildren();
-    for (const group of matching.slice(start, start + 6)) {
-        grid.append(catalogVariantCard(group, {
-            selections: posVariantSelections,
-            formatPrice: pesos,
-            picture: variant => productPicture(variant.product),
-            stockText: stock => 'Stock: ' + stock,
-            canAdd: variant => variant.stock > (cart.get(variant.id) ?? 0),
-            addVariant: id => changeQuantity(id, 1)
-        }));
+
+    const query =
+        posSearch.value.trim().toLowerCase();
+
+    const grouped = new Map();
+
+    // Group matching product batches
+    for (const product of products) {
+
+        const key = posFefoKey(product);
+
+        if (!grouped.has(key)) {
+
+            grouped.set(key, product);
+        }
     }
-    if (!matching.length) grid.append(retailNode('p', 'retail-empty', 'No products match your search.'));
-    retail('#pos-count').textContent = matching.length ? 'Showing ' + (start + 1) + '–' + Math.min(start + 6, matching.length) + ' of ' + matching.length + ' products' : 'Showing 0 products';
-    retailPages('#pos-pages', catalogPage, maxPage, next => {
-        catalogPage = next;
-        renderCatalog();
-    });
-    for (const button of retail('#pos-categories').children) button.setAttribute('aria-pressed', button.dataset.category === category);
+
+    const variants = [...grouped.values()]
+        .map(product => {
+
+            const available =
+                posFefoAvailable(product);
+
+            const selected =
+                available[0] ?? product;
+
+            const stock =
+                posFefoStock(product);
+
+            return {
+                id: selected[6],
+                name: selected[0],
+                label: productLabel(selected),
+                category: selected[1],
+                unit: selected[8]?.unit ?? '',
+                expiryDate:
+                    selected[8]?.expiryDate ?? '',
+                price: selected[2],
+                stock,
+                lowStock:
+                    stock > 0 &&
+                    stock <=
+                    (selected[8]?.minimumStock ?? 5),
+                product: selected
+            };
+        });
+
+    // Search and filter
+    const matching = groupCatalogVariants(
+        variants,
+        variant =>
+
+            (!category ||
+                variant.category === category) &&
+
+            (
+                variant.label.toLowerCase()
+                    .includes(query) ||
+
+                variant.category.toLowerCase()
+                    .includes(query)
+            ),
+
+        posVariantSelections
+    );
+
+    const maxPage = Math.max(
+        1,
+        Math.ceil(matching.length / 6)
+    );
+
+    catalogPage = Math.min(
+        catalogPage,
+        maxPage
+    );
+
+    const start = (catalogPage - 1) * 6;
+
+    const grid = retail('#catalog-products');
+
+    grid.dataset.layout = catalogLayout;
+
+    grid.replaceChildren();
+
+    for (const group of matching.slice(
+        start,
+        start + 6
+    )) {
+
+        grid.append(
+            catalogVariantCard(group, {
+
+                selections:
+                    posVariantSelections,
+
+                formatPrice: pesos,
+
+                picture: variant =>
+                    productPicture(variant.product),
+
+                stockText: stock =>
+                    'Available Stock: ' + stock,
+
+                canAdd: variant =>
+
+                    variant.stock >
+                    posFefoCartQuantity(
+                        variant.product
+                    ),
+
+                addVariant: id =>
+                    changeQuantity(id, 1)
+            })
+        );
+    }
+
+    if (!matching.length) {
+
+        grid.append(
+            retailNode(
+                'p',
+                'retail-empty',
+                'No products match your search.'
+            )
+        );
+    }
+
+    retail('#pos-count').textContent =
+        matching.length
+
+            ? 'Showing ' +
+                (start + 1) +
+                '–' +
+                Math.min(
+                    start + 6,
+                    matching.length
+                ) +
+                ' of ' +
+                matching.length +
+                ' products'
+
+            : 'Showing 0 products';
+
+    retailPages(
+        '#pos-pages',
+        catalogPage,
+        maxPage,
+        next => {
+
+            catalogPage = next;
+
+            renderCatalog();
+        }
+    );
+
+    for (
+        const button of
+        retail('#pos-categories').children
+    ) {
+
+        button.setAttribute(
+            'aria-pressed',
+            button.dataset.category === category
+        );
+    }
 }
 
 // Refreshes the category dropdown and category buttons from the current catalog.
@@ -184,15 +319,6 @@ function resetCatalog() {
 }
 posSearch.addEventListener('input', resetCatalog);
 categorySelect.addEventListener('change', resetCatalog);
-// Enter after a barcode scan adds the exact matching variant instead of the card’s current unit.
-posSearch.addEventListener('keydown', event => {
-    if (event.key !== 'Enter') return;
-    const product = products.find(item => productBarcodes(item).includes(posSearch.value.trim()));
-    if (!product) return;
-    posSearch.value = '';
-    resetCatalog();
-    changeQuantity(product[6], 1);
-});
 document.querySelectorAll('[data-layout]').forEach(button => {
     if (button.tagName !== 'BUTTON') return;
     button.addEventListener('click', () => {
@@ -229,25 +355,176 @@ function persistDraft(nextCart) {
     }
 }
 
-// Applies a relative quantity change and refreshes the sale after the change is saved.
-function changeQuantity(id, change) {
-    const quantity = (cart.get(id) ?? 0) + change;
-    if (setCartQuantity(id, quantity)) refreshSale();
+// Match the same product variant
+function posFefoKey(product) {
+
+    return JSON.stringify([
+        String(product[0]).trim().toLowerCase(),
+        String(product[1]).trim().toLowerCase(),
+        product[8]?.unit ?? '',
+        cents(product[2])
+    ]);
 }
 
-// Checks a quantity against stock, removes zero-quantity lines and saves the resulting cart.
+// Check expired batch
+function posFefoExpired(product) {
+
+    return catalogIsExpired({
+        expiryDate: product[8]?.expiryDate ?? ''
+    });
+}
+
+// Get matching batches
+function posFefoBatches(product) {
+
+    const key = posFefoKey(product);
+
+    return products.filter(
+        item => posFefoKey(item) === key
+    );
+}
+
+// Sort by earliest expiry
+function posFefoAvailable(product) {
+
+    return posFefoBatches(product)
+        .filter(item =>
+            Number(item[3]) > 0 &&
+            !posFefoExpired(item)
+        )
+        .sort((a, b) => {
+
+            const expiryA =
+                a[8]?.expiryDate || '9999-12-31';
+
+            const expiryB =
+                b[8]?.expiryDate || '9999-12-31';
+
+            if (expiryA !== expiryB) {
+                return expiryA < expiryB ? -1 : 1;
+            }
+
+            return a[6] < b[6] ? -1 :
+                a[6] > b[6] ? 1 : 0;
+        });
+}
+
+// Combined available stock
+function posFefoStock(product) {
+
+    return posFefoAvailable(product)
+        .reduce(
+            (total, item) =>
+                total + Number(item[3]),
+            0
+        );
+}
+
+// Combined cart quantity
+function posFefoCartQuantity(product) {
+
+    return posFefoBatches(product)
+        .reduce(
+            (total, item) =>
+                total + (cart.get(item[6]) ?? 0),
+            0
+        );
+}
+
+// Increase or decrease quantity
+function changeQuantity(id, change) {
+
+    const product = products.find(
+        item => item[6] === id
+    );
+
+    if (!product) return;
+
+    const quantity =
+        posFefoCartQuantity(product) + change;
+
+    if (setCartQuantity(id, quantity)) {
+        refreshSale();
+    }
+}
+
+// Automatic FEFO cart allocation
 function setCartQuantity(id, quantity) {
-    if (quantity > (products.find(entry => entry[6] === id)?.[3] ?? 0)) {
-        saleMessage.textContent = 'There is insufficient stock for that quantity.';
+
+    const product = products.find(
+        item => item[6] === id
+    );
+
+    if (!product) {
+
+        saleMessage.textContent =
+            'Product is no longer available.';
+
         return false;
     }
+
+    if (
+        !Number.isSafeInteger(quantity) ||
+        quantity < 0
+    ) {
+
+        saleMessage.textContent =
+            'Enter a valid whole quantity.';
+
+        return false;
+    }
+
+    const available = posFefoStock(product);
+
+    if (quantity > available) {
+
+        saleMessage.textContent =
+            'Insufficient stock. Available: ' +
+            available;
+
+        return false;
+    }
+
     const next = new Map(cart);
-    if (quantity <= 0) next.delete(id);
-    else next.set(id, quantity);
+
+    // Remove previous batch allocation
+    for (const batch of posFefoBatches(product)) {
+
+        next.delete(batch[6]);
+    }
+
+    let needed = quantity;
+
+    // Allocate earliest expiry first
+    for (const batch of posFefoAvailable(product)) {
+
+        if (needed <= 0) break;
+
+        const allocated = Math.min(
+            Number(batch[3]),
+            needed
+        );
+
+        if (allocated > 0) {
+
+            next.set(batch[6], allocated);
+
+            needed -= allocated;
+        }
+    }
+
+    if (needed > 0) {
+
+        saleMessage.textContent =
+            'There is insufficient available stock.';
+
+        return false;
+    }
+
     saleMessage.textContent = '';
+
     return persistDraft(next);
 }
-
 // Updates the line count, currency totals and available cart actions.
 function renderSaleTotals() {
     const { lines, subtotal, discount, total } = currentSale();
@@ -259,62 +536,268 @@ function renderSaleTotals() {
     for (const selector of ['#checkout', '#clear-cart', '#hold-sale']) retail(selector).disabled = !cart.size;
 }
 
-// Redraws editable cart lines, keeps direct quantity input synchronized with stock and updates held sales.
+// Render cart with FEFO batches
 function refreshSale() {
+
     renderCatalog();
+
     const items = retail('#cart-lines');
+
     items.replaceChildren();
-    const lines = currentSale().lines.filter(line => line.product);
-    if (!lines.length) items.append(retailNode('p', 'retail-empty', 'Add products to start a sale.'));
-    for (const { product, quantity } of lines) {
-        const [, , price, stock, , , id] = product;
+
+    const grouped = new Map();
+
+    // Group cart items
+    for (const { product } of currentSale().lines) {
+
+        if (!product) continue;
+
+        const key = posFefoKey(product);
+
+        if (!grouped.has(key)) {
+
+            grouped.set(key, product);
+        }
+    }
+
+    if (!grouped.size) {
+
+        items.append(
+            retailNode(
+                'p',
+                'retail-empty',
+                'Add products to start a sale.'
+            )
+        );
+    }
+
+    for (const product of grouped.values()) {
+
+        const id = product[6];
+
+        const price = product[2];
+
+        const stock = posFefoStock(product);
+
+        const quantity =
+            posFefoCartQuantity(product);
+
         const name = productLabel(product);
-        const row = retailNode('div', 'cart-line');
-        const details = retailNode('div', 'cart-details');
-        const controls = retailNode('div', 'cart-controls');
-        const steps = retailNode('div', 'quantity-buttons');
-        const minus = retailButton('−', () => changeQuantity(id, -1));
-        const plus = retailButton('+', () => changeQuantity(id, 1));
-        minus.setAttribute('aria-label', 'Decrease ' + name);
-        plus.setAttribute('aria-label', 'Increase ' + name);
+
+        const row = retailNode(
+            'div',
+            'cart-line'
+        );
+
+        const details = retailNode(
+            'div',
+            'cart-details'
+        );
+
+        const controls = retailNode(
+            'div',
+            'cart-controls'
+        );
+
+        const steps = retailNode(
+            'div',
+            'quantity-buttons'
+        );
+
+        // Quantity buttons
+        const minus = retailButton(
+            '−',
+            () => changeQuantity(id, -1)
+        );
+
+        const plus = retailButton(
+            '+',
+            () => changeQuantity(id, 1)
+        );
+
+        minus.setAttribute(
+            'aria-label',
+            'Decrease ' + name
+        );
+
+        plus.setAttribute(
+            'aria-label',
+            'Increase ' + name
+        );
+
         plus.disabled = quantity >= stock;
-        const remove = retailButton('×', () => changeQuantity(id, -cart.get(id)), 'plain cart-remove');
-        remove.setAttribute('aria-label', 'Remove ' + name);
-        const quantityInput = retailNode('input', 'cart-quantity');
+
+        // Remove product
+        const remove = retailButton(
+            '×',
+            () => {
+
+                if (setCartQuantity(id, 0)) {
+
+                    refreshSale();
+                }
+            },
+            'plain cart-remove'
+        );
+
+        remove.setAttribute(
+            'aria-label',
+            'Remove ' + name
+        );
+
+        // Quantity input
+        const quantityInput = retailNode(
+            'input',
+            'cart-quantity'
+        );
+
         quantityInput.type = 'number';
+
         quantityInput.inputMode = 'numeric';
+
         quantityInput.min = '1';
+
         quantityInput.max = String(stock);
+
+        quantityInput.step = '1';
+
         quantityInput.value = String(quantity);
-        quantityInput.setAttribute('aria-label', 'Quantity for ' + name);
-        const lineTotal = retailNode('strong', '', pesos(cents(price) * quantity / 100));
-        // Only commit a positive whole-number quantity within stock and then update the line in place.
-        quantityInput.addEventListener('change', () => {
-            const requested = quantityInput.valueAsNumber;
-            if (!Number.isSafeInteger(requested) || requested < 1) {
-                saleMessage.textContent = 'Enter a whole quantity of at least 1.';
-            } else if (setCartQuantity(id, requested)) {
-                lineTotal.textContent = pesos(cents(price) * requested / 100);
-                plus.disabled = requested >= stock;
-                const add = [...retail('#catalog-products').querySelectorAll('.add-to-cart')]
-                    .find(button => button.dataset.productId === id);
-                if (add) add.disabled = plus.disabled;
-                renderSaleTotals();
+
+        quantityInput.setAttribute(
+            'aria-label',
+            'Quantity for ' + name
+        );
+
+        const lineTotal = retailNode(
+            'strong',
+            '',
+            pesos(cents(price) * quantity / 100)
+        );
+
+        // Update quantity
+        quantityInput.addEventListener(
+            'change',
+            () => {
+
+                const requested =
+                    quantityInput.valueAsNumber;
+
+                if (
+                    !Number.isSafeInteger(requested) ||
+                    requested < 1
+                ) {
+
+                    saleMessage.textContent =
+                        'Enter a whole quantity of at least 1.';
+
+                    quantityInput.value =
+                        String(quantity);
+
+                    return;
+                }
+
+                if (
+                    setCartQuantity(id, requested)
+                ) {
+
+                    refreshSale();
+
+                } else {
+
+                    quantityInput.value =
+                        String(quantity);
+                }
             }
-            quantityInput.value = String(cart.get(id));
-        });
-        quantityInput.addEventListener('keydown', event => {
-            if (event.key !== 'Enter') return;
-            event.preventDefault();
-            quantityInput.blur();
-        });
-        steps.append(minus, quantityInput, plus);
-        controls.append(steps, lineTotal);
-        details.append(retailNode('strong', '', name), retailNode('span', '', pesos(price)), controls);
-        row.append(productPicture(product), details, remove);
+        );
+
+        quantityInput.addEventListener(
+            'keydown',
+            event => {
+
+                if (event.key !== 'Enter') return;
+
+                event.preventDefault();
+
+                quantityInput.blur();
+            }
+        );
+
+        steps.append(
+            minus,
+            quantityInput,
+            plus
+        );
+
+        controls.append(
+            steps,
+            lineTotal
+        );
+
+        details.append(
+            retailNode('strong', '', name),
+
+            retailNode('span', '', pesos(price)),
+
+            retailNode(
+                'span',
+                '',
+                'Available stock: ' + stock
+            )
+        );
+
+        // Show allocated batches
+       for (const batch of posFefoBatches(product).sort((a, b) => {
+
+    const expiryA = a[8]?.expiryDate || '9999-12-31';
+
+    const expiryB = b[8]?.expiryDate || '9999-12-31';
+
+    return expiryA.localeCompare(expiryB);
+
+})) {
+
+            const allocated =
+                cart.get(batch[6]) ?? 0;
+
+            if (!allocated) continue;
+
+            const expiry =
+                batch[8]?.expiryDate ?? '';
+
+            const expiryLabel = expiry
+
+                ? catalogExpiryLabel(expiry)
+
+                : 'No expiration date';
+
+            const batchLabel = retailNode(
+                'small',
+                posFefoExpired(batch)
+                    ? 'stock-warning'
+                    : '',
+                allocated +
+                ' pc(s) · Expiry: ' +
+                expiryLabel
+            );
+
+            batchLabel.style.fontSize = '11px';
+
+            details.append(batchLabel);
+        }
+
+        details.append(controls);
+
+        row.append(
+            productPicture(product),
+            details,
+            remove
+        );
+
         items.append(row);
     }
+
     renderSaleTotals();
+
     renderSavedSales();
 }
 
@@ -398,11 +881,42 @@ function renderSavedSales() {
 }
 
 // Checks cart contents and discounts, with optional stock enforcement for actions that only save a draft.
-function saleValidation({ lines, discountType }, checkStock = true) {
-    if (!lines.length || lines.some(({ product, quantity }) => !product || !Number.isSafeInteger(quantity) || quantity < 1 || (checkStock && product[3] < quantity))) {
+// Validate sale before checkout
+function saleValidation(
+    { lines, discountType },
+    checkStock = true
+) {
+
+    if (
+        !lines.length ||
+        lines.some(({ product, quantity }) =>
+            !product ||
+            !Number.isSafeInteger(quantity) ||
+            quantity < 1 ||
+            (checkStock && product[3] < quantity)
+        )
+    ) {
         return 'Check that the cart contains valid products and quantities within available stock.';
     }
-    if (!validDiscountType(discountType)) return 'Choose a valid discount.';
+
+    // Check expired products
+    const expiredProduct = lines.find(({ product }) =>
+        catalogIsExpired({
+            expiryDate: product[8]?.expiryDate ?? ''
+        })
+    );
+
+    if (expiredProduct) {
+        return 'Cannot proceed. ' +
+            productLabel(expiredProduct.product) +
+            ' is already expired. Remove it from the cart.';
+    }
+
+    // Validate discount
+    if (!validDiscountType(discountType)) {
+        return 'Choose a valid discount.';
+    }
+
     return '';
 }
 
@@ -442,35 +956,653 @@ retail('#hold-sale').addEventListener('click', () => suspendSale('Held'));
 setInterval(() => {
     if (savedSales.some(sale => sale.kind === 'Held' && Date.now() >= sale.expiresAt)) renderSavedSales();
 }, 1000);
-// Shows the receipt details after checkout and prepares its PDF filename.
-function openSaleReceipt(id, details) {
-    retail('#sale-receipt-details').textContent = details;
-    retail('#sale-receipt-print-details').textContent = details;
-    retail('#print-sale-receipt').dataset.filename = id.replace(/^#/, '') + '-receipt.pdf';
-    if (payment.open) payment.close();
+// Current POS receipt
+let currentPosReceipt = null;
+
+// Receipt totals
+function posReceiptSummary(receipt) {
+    return [
+        ['Subtotal', receipt.subtotal],
+        [
+            saleDiscountLabels[receipt.discountType] || 'Discount',
+            receipt.discount
+        ],
+        ['TOTAL PAID', receipt.total],
+        ['Cash received', receipt.cash],
+        ['Change', receipt.cash - receipt.total]
+    ];
+}
+
+// Show modern receipt
+function openSaleReceipt(id, details, receipt) {
+
+    currentPosReceipt = {
+        ...receipt,
+        cashier: admin.dataset.username || 'Staff'
+    };
+
+    const target = retail('#sale-receipt-details');
+
+    target.replaceChildren();
+
+    const metadata = [
+        ['Transaction No.', id],
+        ['Date', formatDay(receipt.date)],
+        ['Cashier', currentPosReceipt.cashier],
+        ['Customer', 'Walk-in'],
+        ['Payment method', 'Cash']
+    ];
+
+    for (const [label, value] of metadata) {
+
+        const row = retailNode('div', 'pos-receipt-meta');
+
+        row.append(
+            retailNode('span', '', label),
+            retailNode('strong', '', value)
+        );
+
+        target.append(row);
+    }
+
+    // Table header
+    const header = retailNode(
+        'div',
+        'pos-receipt-columns'
+    );
+
+    header.append(
+        retailNode('span', '', 'QTY'),
+        retailNode('span', '', 'DESCRIPTION'),
+        retailNode('span', 'pos-receipt-amount', 'AMOUNT')
+    );
+
+    target.append(header);
+
+    // Product items
+    for (const item of receipt.items) {
+
+        const row = retailNode(
+            'div',
+            'pos-receipt-item'
+        );
+
+        const name = retailNode(
+            'div',
+            'pos-receipt-item-name',
+            item.label
+        );
+
+        name.append(
+            retailNode(
+                'small',
+                '',
+                pesos(item.price / 100) + ' each'
+            )
+        );
+
+        row.append(
+            retailNode('span', '', item.quantity),
+            name,
+            retailNode(
+                'span',
+                'pos-receipt-amount',
+                pesos(item.price * item.quantity / 100)
+            )
+        );
+
+        target.append(row);
+    }
+
+    // Payment summary
+    const summary = retailNode(
+        'div',
+        'pos-receipt-summary'
+    );
+
+    for (const [label, amount] of posReceiptSummary(receipt)) {
+
+        const row = retailNode(
+            'div',
+            'pos-receipt-summary-row' +
+            (label === 'TOTAL PAID'
+                ? ' pos-receipt-total'
+                : '')
+        );
+
+        row.append(
+            retailNode('span', '', label),
+            retailNode('strong', '', pesos(amount / 100))
+        );
+
+        summary.append(row);
+    }
+
+    target.append(summary);
+
+    const printDetails = retail(
+        '#sale-receipt-print-details'
+    );
+
+    if (printDetails) {
+        printDetails.textContent = details;
+    }
+
+    retail('#print-sale-receipt').dataset.filename =
+        id.replace(/^#/, '') + '-receipt.pdf';
+
+    if (payment.open) {
+        payment.close();
+    }
+
     saleReceiptDialog.showModal();
 }
-retail('#print-sale-receipt').addEventListener('click', event => {
-    downloadReceiptPdf(retail('#sale-receipt-title').textContent,
-        retail('#sale-receipt-details').textContent, event.currentTarget.dataset.filename);
-});
 
-// Fetches a previously stored sale receipt and offers it as a PDF download.
+// Modern black-and-white PDF
+async function downloadModernSaleReceipt(receipt, filename) {
+
+    const { jsPDF } = window.jspdf;
+
+    const pdf = new jsPDF({
+        unit: 'mm',
+        format: 'a4'
+    });
+
+    const pageWidth =
+        pdf.internal.pageSize.getWidth();
+
+    const pageHeight =
+        pdf.internal.pageSize.getHeight();
+
+    const width = 110;
+
+    const left = (pageWidth - width) / 2;
+
+    const right = left + width;
+
+    const bottom = pageHeight - 20;
+
+    let y = 15;
+
+    // Currency format
+    const money = amount =>
+        'PHP ' + (Number(amount) / 100)
+            .toLocaleString('en-PH', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            });
+
+    // Black and white logo
+    const image = await loadReceiptLogo();
+
+    const canvas = document.createElement('canvas');
+
+    const scale = Math.min(
+        1,
+        960 / image.naturalWidth
+    );
+
+    canvas.width = Math.max(
+        1,
+        Math.round(image.naturalWidth * scale)
+    );
+
+    canvas.height = Math.max(
+        1,
+        Math.round(image.naturalHeight * scale)
+    );
+
+    const ctx = canvas.getContext('2d');
+
+    ctx.filter = 'grayscale(100%) contrast(125%)';
+
+    ctx.drawImage(
+        image,
+        0,
+        0,
+        canvas.width,
+        canvas.height
+    );
+
+    const logo = canvas.toDataURL('image/png');
+
+    const logoScale = Math.min(
+        65 / canvas.width,
+        30 / canvas.height
+    );
+
+    const logoWidth = canvas.width * logoScale;
+
+    const logoHeight = canvas.height * logoScale;
+
+    // Font
+    function font(size, bold = false) {
+
+        pdf.setFont(
+            'helvetica',
+            bold ? 'bold' : 'normal'
+        );
+
+        pdf.setFontSize(size);
+
+        pdf.setTextColor(0, 0, 0);
+    }
+
+    // Divider
+    function divider(thickness = 0.3) {
+
+        pdf.setDrawColor(0, 0, 0);
+
+        pdf.setLineWidth(thickness);
+
+        pdf.line(left, y, right, y);
+    }
+
+    // Centered text
+    function centered(text) {
+
+        pdf.text(
+            text,
+            pageWidth / 2,
+            y,
+            { align: 'center' }
+        );
+    }
+
+    // Transaction information
+    function metadata(label, value) {
+
+        font(10, true);
+
+        const lines = pdf.splitTextToSize(
+            String(value),
+            width - 40
+        );
+
+        font(10);
+
+        pdf.text(label, left, y);
+
+        font(10, true);
+
+        pdf.text(
+            lines,
+            right,
+            y,
+            {
+                align: 'right',
+                lineHeightFactor: 1.4
+            }
+        );
+
+        y += Math.max(1, lines.length) * 5 + 2;
+    }
+
+    // Receipt header
+    function drawHeader(showItems = true) {
+
+        y = 15;
+
+        pdf.addImage(
+            logo,
+            'PNG',
+            (pageWidth - logoWidth) / 2,
+            y,
+            logoWidth,
+            logoHeight
+        );
+
+        y += logoHeight + 9;
+
+        font(19, true);
+
+        centered('SALES RECEIPT');
+
+        y += 7;
+
+        font(10);
+
+        centered(
+            "Rem's Pet Supplies & Accessories Shop"
+        );
+
+        y += 7;
+
+        centered(formatDay(receipt.date));
+
+        y += 8;
+
+        divider();
+
+        y += 7;
+
+        metadata('Transaction No.', receipt.id);
+
+        metadata('Cashier', receipt.cashier);
+
+        metadata('Customer', 'Walk-in');
+
+        metadata('Payment method', 'Cash');
+
+        // Product columns
+        if (showItems) {
+
+            y += 4;
+
+            font(10, true);
+
+            pdf.text('QTY', left, y);
+
+            pdf.text(
+                'DESCRIPTION',
+                left + 14,
+                y
+            );
+
+            pdf.text(
+                'AMOUNT',
+                right,
+                y,
+                { align: 'right' }
+            );
+
+            y += 3;
+
+            divider(0.6);
+
+            y += 7;
+        }
+    }
+
+    // New page
+    function newPage(showItems = true) {
+
+        pdf.addPage();
+
+        drawHeader(showItems);
+    }
+
+    drawHeader();
+
+    // Product rows
+    for (const item of receipt.items) {
+
+        font(10, true);
+
+        const amount = money(
+            item.price * item.quantity
+        );
+
+        const amountWidth = Math.max(
+            30,
+            pdf.getTextWidth(amount) + 3
+        );
+
+        const descriptionWidth = Math.max(
+            20,
+            width - 14 - amountWidth - 3
+        );
+
+        const lines = pdf.splitTextToSize(
+            String(item.label),
+            descriptionWidth
+        );
+
+        for (let i = 0; i < lines.length; i++) {
+
+            if (y + 5 > bottom) {
+                newPage();
+            }
+
+            font(10, true);
+
+            if (i === 0) {
+
+                pdf.text(
+                    String(item.quantity),
+                    left,
+                    y
+                );
+
+                pdf.text(
+                    amount,
+                    right,
+                    y,
+                    { align: 'right' }
+                );
+            }
+
+            pdf.text(
+                lines[i],
+                left + 14,
+                y
+            );
+
+            y += 5;
+        }
+
+        if (y + 8 > bottom) {
+            newPage();
+        }
+
+        font(9);
+
+        pdf.text(
+            money(item.price) + ' each',
+            left + 14,
+            y
+        );
+
+        y += 9;
+    }
+
+    // Payment summary
+    if (y + 70 > bottom) {
+        newPage(false);
+    }
+
+    y += 5;
+
+    divider(0.6);
+
+    y += 8;
+
+    for (const [label, amount] of posReceiptSummary(receipt)) {
+
+        const total = label === 'TOTAL PAID';
+
+        if (total) {
+
+            divider();
+
+            y += 8;
+        }
+
+        font(total ? 13 : 10, total);
+
+        pdf.text(
+            label,
+            left,
+            y
+        );
+
+        font(total ? 13 : 10, true);
+
+        pdf.text(
+            money(amount),
+            right,
+            y,
+            { align: 'right' }
+        );
+
+        y += 7;
+
+        if (total) {
+
+            divider();
+
+            y += 7;
+        }
+    }
+
+    // Thank you message
+    if (y + 32 > bottom) {
+        newPage(false);
+    }
+
+    y += 15;
+
+    font(10);
+
+    centered('Thank you for your purchase!');
+
+    y += 5;
+
+    centered('Quality goodies for your furbabies!');
+
+    // Page numbers
+    const pages = pdf.getNumberOfPages();
+
+    if (pages > 1) {
+
+        for (let page = 1; page <= pages; page++) {
+
+            pdf.setPage(page);
+
+            font(9);
+
+            pdf.text(
+                'Page ' + page + ' of ' + pages,
+                pageWidth / 2,
+                pageHeight - 10,
+                { align: 'center' }
+            );
+        }
+    }
+
+    // Save PDF
+    pdf.save(filename);
+}
+
+// Download modern receipt
+retail('#print-sale-receipt').addEventListener(
+    'click',
+    async event => {
+
+        if (!currentPosReceipt) return;
+
+        const button = event.currentTarget;
+
+        const receipt = currentPosReceipt;
+
+        const filename = button.dataset.filename;
+
+        button.disabled = true;
+
+        button.textContent = 'Generating PDF...';
+
+        try {
+
+            await downloadModernSaleReceipt(
+                receipt,
+                filename
+            );
+
+        } catch (error) {
+
+            console.error(error);
+
+            alert(
+                'Could not download receipt: ' +
+                error.message
+            );
+
+        } finally {
+
+            button.disabled = false;
+
+            button.textContent = 'Download PDF';
+        }
+    }
+);
+
+// Download historical sales receipt
 async function downloadSaleReceipt(id, button) {
+
     button.disabled = true;
+
+    const originalText = button.textContent;
+
+    button.textContent = 'Generating PDF...';
+
     try {
-        const { receipt } = await shopRequest('sale_receipt_download', { id });
-        const bytes = Uint8Array.from(atob(receipt), char => char.charCodeAt(0));
-        const link = retailNode('a');
-        const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-        link.href = url;
-        link.download = id.slice(1) + '-receipt.pdf';
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+        const result = await shopRequest(
+            'sale_receipt_download',
+            { id }
+        );
+
+        const filename =
+            id.replace(/^#/, '') + '-receipt.pdf';
+
+        // Modern receipt
+        if (result.receiptData) {
+
+            await downloadModernSaleReceipt(
+                result.receiptData,
+                filename
+            );
+
+        } else if (result.receipt) {
+
+            // Old saved PDF
+            const bytes = Uint8Array.from(
+                atob(result.receipt),
+                char => char.charCodeAt(0)
+            );
+
+            const blob = new Blob(
+                [bytes],
+                { type: 'application/pdf' }
+            );
+
+            const url = URL.createObjectURL(blob);
+
+            const link = retailNode('a');
+
+            link.href = url;
+            link.download = filename;
+
+            document.body.appendChild(link);
+
+            link.click();
+            link.remove();
+
+            setTimeout(() => {
+                URL.revokeObjectURL(url);
+            }, 1000);
+
+        } else {
+
+            throw new Error(
+                'No receipt is available for this transaction.'
+            );
+        }
+
     } catch (error) {
-        retail('#shop-load-error').textContent = error.message;
+
+        console.error(error);
+
+        alert(
+            'Could not download receipt: ' +
+            error.message
+        );
+
     } finally {
+
         button.disabled = false;
+
+        button.textContent = originalText;
     }
 }
 // Validate the current cart before opening the cash payment dialog.
@@ -556,7 +1688,7 @@ paymentForm.addEventListener('submit', async event => {
         'Change ' + change,
     ].join('\n');
     saleMessage.textContent = 'Sale completed. Change ' + change + '.';
-    openSaleReceipt(receipt.id, receiptDetails);
+    openSaleReceipt(receipt.id, receiptDetails, receipt);
 });
 
 const customerDialog = retail('#customer-dialog');

@@ -834,11 +834,221 @@
     opacity: .55;
 }
 
+/* Modern POS Receipt */
 #sale-receipt-dialog {
+    width: min(480px, calc(100% - 28px));
     max-height: calc(100dvh - 24px);
-    overflow: auto;
+    overflow-y: auto;
+    padding: 30px 26px;
+    background: #ffffff;
+    color: #111111;
+    border: 1px solid #dddddd;
+    border-radius: 12px;
+    font-family: Arial, sans-serif;
+    color-scheme: light;
 }
 
+#sale-receipt-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.5);
+    backdrop-filter: blur(2px);
+}
+
+/* Receipt header */
+#sale-receipt-dialog .pos-receipt-header {
+    text-align: center;
+    margin-bottom: 24px;
+}
+
+/* Official logo */
+#sale-receipt-dialog .logo {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    width: 100%;
+    margin: 0 auto 20px;
+}
+
+#sale-receipt-dialog .brand-logo {
+    display: block;
+    width: 200px !important;
+    max-width: 100% !important;
+    height: auto !important;
+    object-fit: contain;
+    filter: grayscale(100%) contrast(125%);
+}
+
+/* Receipt title */
+#sale-receipt-dialog h2 {
+    margin: 0 0 10px;
+    text-align: center;
+    color: #111111;
+    font-size: 25px;
+    font-weight: 800;
+    line-height: 1.3;
+}
+
+#sale-receipt-dialog .pos-receipt-header p {
+    margin: 0;
+    color: #333333;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+/* Receipt content */
+#sale-receipt-details {
+    color: #111111;
+    background: #ffffff;
+    font-family: Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+    padding: 0;
+    border: 0;
+}
+
+/* Transaction information */
+#sale-receipt-dialog .pos-receipt-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 6px;
+    font-size: 13px;
+}
+
+#sale-receipt-dialog .pos-receipt-meta strong {
+    text-align: right;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-weight: 600;
+}
+
+/* Product columns */
+#sale-receipt-dialog .pos-receipt-columns,
+#sale-receipt-dialog .pos-receipt-item {
+    display: grid;
+    grid-template-columns: 35px minmax(0, 1fr) 100px;
+    gap: 10px;
+    align-items: start;
+}
+
+/* Table header */
+#sale-receipt-dialog .pos-receipt-columns {
+    margin-top: 24px;
+    padding-bottom: 10px;
+    border-bottom: 2px solid #111111;
+    font-size: 12px;
+    font-weight: 800;
+}
+
+/* Product items */
+#sale-receipt-dialog .pos-receipt-item {
+    padding: 12px 0;
+    font-size: 13px;
+}
+
+#sale-receipt-dialog .pos-receipt-item-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-weight: 600;
+}
+
+#sale-receipt-dialog .pos-receipt-item-name small {
+    display: block;
+    margin-top: 3px;
+    color: #555555;
+    font-size: 11px;
+    font-weight: 400;
+}
+
+#sale-receipt-dialog .pos-receipt-amount {
+    text-align: right;
+    white-space: nowrap;
+    font-weight: 700;
+}
+
+/* Payment summary */
+#sale-receipt-dialog .pos-receipt-summary {
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 2px solid #111111;
+}
+
+#sale-receipt-dialog .pos-receipt-summary-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 8px;
+    font-size: 14px;
+}
+
+#sale-receipt-dialog .pos-receipt-summary-row strong {
+    white-space: nowrap;
+}
+
+/* Total paid */
+#sale-receipt-dialog .pos-receipt-total {
+    margin: 14px 0;
+    padding: 12px 0;
+    border-top: 1px solid #111111;
+    border-bottom: 1px solid #111111;
+    font-size: 18px;
+    font-weight: 800;
+}
+
+/* Thank you message */
+#sale-receipt-dialog .pos-receipt-footer {
+    margin: 32px 0 24px;
+    text-align: center;
+}
+
+#sale-receipt-dialog .pos-receipt-footer p {
+    margin: 5px 0;
+    color: #333333;
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+/* Download PDF */
+#print-sale-receipt {
+    width: 100%;
+    min-height: 42px;
+    background: #111111;
+    color: #ffffff;
+    border: 1px solid #111111;
+    border-radius: 7px;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+#print-sale-receipt:hover:not(:disabled) {
+    background: #333333;
+}
+
+#print-sale-receipt:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+/* Close button */
+#sale-receipt-dialog .close {
+    color: #111111;
+    font-size: 26px;
+}
+
+/* Dark mode compatibility */
+[data-theme="dark"] #sale-receipt-dialog {
+    background: #ffffff;
+    color: #111111;
+    border-color: #dddddd;
+}
+
+[data-theme="dark"] #sale-receipt-dialog #print-sale-receipt {
+    background: #111111;
+    color: #ffffff;
+}
+
+/* Existing receipt text */
 #sale-receipt-dialog pre,
 #sale-receipt-printout pre {
     font: inherit;
@@ -846,13 +1056,41 @@
     overflow-wrap: anywhere;
 }
 
+/* Hide printout on screen */
 #sale-receipt-printout {
     display: none;
 }
 
-/* Print only the sale receipt and its prepared text content. */
+/* Mobile receipt */
+@media (max-width: 480px) {
 
+    #sale-receipt-dialog {
+        padding: 24px 16px;
+    }
+
+    #sale-receipt-dialog .brand-logo {
+        width: 170px !important;
+    }
+
+    #sale-receipt-dialog h2 {
+        font-size: 22px;
+    }
+
+    #sale-receipt-dialog .pos-receipt-columns,
+    #sale-receipt-dialog .pos-receipt-item {
+        grid-template-columns: 28px minmax(0, 1fr) 86px;
+        gap: 7px;
+        font-size: 12px;
+    }
+
+    #sale-receipt-dialog .pos-receipt-total {
+        font-size: 16px;
+    }
+}
+
+/* Existing receipt printing */
 @media print {
+
     body:has(#sale-receipt-dialog[open]) > :not(#sale-receipt-printout),
     #sale-receipt-dialog::backdrop {
         display: none;
@@ -860,8 +1098,18 @@
 
     body:has(#sale-receipt-dialog[open]) > #sale-receipt-printout {
         display: block;
-        color: black;
-        background: white;
+        color: #000000;
+        background: #ffffff;
+        width: 110mm;
+        max-width: 100%;
+        margin: 0 auto;
+        font-family: Arial, sans-serif;
+    }
+
+    #sale-receipt-printout .brand-logo {
+        width: 180px !important;
+        height: auto !important;
+        filter: grayscale(100%) contrast(125%);
     }
 }
 

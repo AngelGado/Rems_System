@@ -892,50 +892,1086 @@ document.querySelector('#remove-operation').addEventListener('click', async () =
     operationMessage.textContent = sections[activeOperation].noun + ' removed.';
 });
 
-// Downloads filtered product sales or service bookings with the columns shown in the report.
-function exportSales() {
-    const bookingReport = Boolean(selectedReportService(reportProduct.value));
-    const rows = [bookingReport ? bookingReportColumns : sections.Reports.columns, ...filteredOperations().map(({ entry }) => entry)];
-    const csv = rows.map(row => row.map(value => {
-        let cell = String(value ?? '');
-        if (typeof value === 'string' && /^[\s]*[=+@\-\t\r\n]/.test(cell)) cell = "'" + cell;
-        return '"' + cell.replaceAll('"', '""') + '"';
-    }).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
-    const download = document.createElement('a');
-    download.href = url;
-    download.download = 'rems-' + (bookingReport ? 'bookings-' : 'sales-') + localDate() + '.csv';
-    download.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    operationMessage.textContent = bookingReport ? 'Bookings CSV downloaded.' : 'Sales CSV downloaded.';
+
+ // Load official logo
+async function getRemsReportLogo() {
+
+    const image = new Image();
+
+    await new Promise((resolve, reject) => {
+
+        image.onload = resolve;
+
+        image.onerror = () => reject(
+            new Error('Cannot load the REMS logo.')
+        );
+
+        image.src = 'assets/rems-logo.png';
+    });
+
+    const scale = Math.min(
+        1,
+        960 / image.naturalWidth
+    );
+
+    const canvas = document.createElement('canvas');
+
+    canvas.width = Math.max(
+        1,
+        Math.round(image.naturalWidth * scale)
+    );
+
+    canvas.height = Math.max(
+        1,
+        Math.round(image.naturalHeight * scale)
+    );
+
+    const ctx = canvas.getContext('2d');
+
+    if (!ctx) {
+        throw new Error('Could not prepare the logo.');
+    }
+
+    ctx.drawImage(
+        image,
+        0,
+        0,
+        canvas.width,
+        canvas.height
+    );
+
+    return {
+        dataUrl: canvas.toDataURL('image/png'),
+        width: canvas.width,
+        height: canvas.height
+    };
 }
 
-// Use the same filtered records as CSV and format either amounts or booking statuses for PDF.
-exportSalesPdfButton.addEventListener('click', () => {
-    if (activeOperation !== 'Reports' || exportSalesPdfButton.disabled) return;
-    const entries = filteredOperations().map(({ entry }) => entry);
-    const bookingReport = Boolean(selectedReportService(reportProduct.value));
-    const columns = bookingReport ? bookingReportColumns : sections.Reports.columns;
-    const title = bookingReport ? 'Service Booking Report' : 'Sales Report';
-    const details = [
-        retail('#report-product-selection').textContent,
-        'From: ' + (reportFrom.value ? formatDay(reportFrom.value) : 'Any date'),
-        'To: ' + (reportTo.value ? formatDay(reportTo.value) : 'Any date'),
-        bookingReport ? 'Bookings: ' + entries.length :
-            'Sales: ' + entries.length + ' | Total: ' + pesos(salesRevenue(entries)),
-        ...entries.map(entry => entry.map((value, index) => {
-            const formatted = index === 2 ? formatDay(value) : index === 4 && !bookingReport ? pesos(value) : value;
-            return columns[index] + ': ' + formatted;
-        }).join('\n'))
-    ];
+// Fit logo without stretching
+function fitRemsReportLogo(logo, maxWidth, maxHeight) {
+
+    const scale = Math.min(
+        maxWidth / logo.width,
+        maxHeight / logo.height
+    );
+
+    return {
+        width: logo.width * scale,
+        height: logo.height * scale
+    };
+}
+
+// Export Excel
+async function exportSales() {
+
+    if (
+        activeOperation !== 'Reports' ||
+        operationAction.disabled ||
+        isStaff
+    ) return;
+
+    if (typeof ExcelJS === 'undefined') {
+
+        operationMessage.textContent =
+            'Excel library could not be loaded.';
+
+        return;
+    }
+
+    const entries = filteredOperations()
+        .map(({ entry }) => entry);
+
+    if (!entries.length) {
+
+        operationMessage.textContent =
+            'No records to export.';
+
+        return;
+    }
+
+    const bookingReport = Boolean(
+        selectedReportService(reportProduct.value)
+    );
+
+    const columns = bookingReport
+        ? bookingReportColumns
+        : sections.Reports.columns;
+
+    const title = bookingReport
+        ? 'Service Booking Report'
+        : 'Sales Report';
+
+    // Report filters
+    const selectedProductLabel =
+        retail('#report-product-selection').textContent;
+
+    const selectedProductValue = reportProduct.value;
+    const selectedFrom = reportFrom.value;
+    const selectedTo = reportTo.value;
+    const selectedSearch = operationSearch.value.trim();
+    const reportDate = localDate();
+
+    const generatedBy =
+        admin.dataset.username || 'Admin';
+
+    const generatedAt =
+        new Intl.DateTimeFormat('en-PH', {
+            dateStyle: 'long',
+            timeStyle: 'medium',
+            timeZone: 'Asia/Manila'
+        }).format(new Date());
+
+    operationAction.disabled = true;
+
+    operationMessage.textContent =
+        'Generating Excel report...';
+
     try {
-        downloadReceiptPdf(title, details.join('\n\n'),
-            'rems-' + (bookingReport ? 'bookings-' : 'sales-') + localDate() + '.pdf');
-        operationMessage.textContent = 'PDF downloaded.';
-    } catch {
-        operationMessage.textContent = 'Could not export the PDF. Try again.';
+
+        // Workbook
+        const workbook = new ExcelJS.Workbook();
+
+        workbook.creator = generatedBy;
+        workbook.created = new Date();
+
+        const sheet = workbook.addWorksheet(
+            bookingReport ? 'Bookings' : 'Sales'
+        );
+
+        sheet.views = [{
+            state: 'frozen',
+            ySplit: 8,
+            showGridLines: false
+        }];
+
+        // Column widths
+        sheet.columns = [
+            { width: 23 },
+            { width: 28 },
+            { width: 18 },
+            { width: 55 },
+            { width: 22 }
+        ];
+
+        // Theme
+        const brown = 'FFB84B29';
+        const cream = 'FFFFF3E8';
+        const dark = 'FF493328';
+
+        // Official REMS logo
+        const reportLogo = await getRemsReportLogo();
+
+        const logoSize = fitRemsReportLogo(
+            reportLogo,
+            148,
+            72
+        );
+
+        const logoId = workbook.addImage({
+            base64: reportLogo.dataUrl,
+            extension: 'png'
+        });
+
+        sheet.addImage(logoId, {
+            tl: { col: 0.05, row: 0.18 },
+            ext: logoSize
+        });
+
+        // Business header
+        sheet.mergeCells('B1:E2');
+
+        sheet.getCell('B1').value =
+            'REM’S PET SUPPLIES & ACCESSORIES SHOP';
+
+        sheet.getCell('B1').font = {
+            name: 'Calibri',
+            size: 20,
+            bold: true,
+            color: { argb: brown }
+        };
+
+        sheet.getCell('B1').alignment = {
+            horizontal: 'center',
+            vertical: 'middle',
+            wrapText: true
+        };
+
+        sheet.getRow(1).height = 30;
+        sheet.getRow(2).height = 30;
+
+        sheet.mergeCells('A3:E3');
+
+        sheet.getCell('A3').value =
+            'Quality goodies for your furbabies!';
+
+        sheet.getCell('A3').font = {
+            italic: true,
+            size: 11,
+            color: { argb: dark }
+        };
+
+        sheet.getCell('A3').alignment = {
+            horizontal: 'center'
+        };
+
+        // Report title
+        sheet.mergeCells('A4:E4');
+
+        sheet.getCell('A4').value =
+            title.toUpperCase();
+
+        sheet.getCell('A4').font = {
+            bold: true,
+            size: 16,
+            color: { argb: 'FFFFFFFF' }
+        };
+
+        sheet.getCell('A4').fill = {
+            type: 'pattern',
+            pattern: 'solid',
+            fgColor: { argb: brown }
+        };
+
+        sheet.getCell('A4').alignment = {
+            horizontal: 'center',
+            vertical: 'middle'
+        };
+
+        sheet.getRow(4).height = 30;
+
+        // Report filters
+        sheet.mergeCells('A5:E5');
+
+        sheet.getCell('A5').value =
+            'Product / Service: ' +
+            selectedProductLabel;
+
+        sheet.mergeCells('A6:E6');
+
+        sheet.getCell('A6').value =
+            'Period: ' +
+            (selectedFrom
+                ? formatDay(selectedFrom)
+                : 'Any date') +
+            ' to ' +
+            (selectedTo
+                ? formatDay(selectedTo)
+                : 'Any date');
+
+        sheet.mergeCells('A7:E7');
+
+        sheet.getCell('A7').value =
+            'Search filter: ' +
+            (selectedSearch || 'None');
+
+        // Table header
+        const header = sheet.getRow(8);
+
+        header.values = columns;
+        header.height = 28;
+
+        header.eachCell(cell => {
+
+            cell.font = {
+                bold: true,
+                color: { argb: 'FFFFFFFF' },
+                size: 11
+            };
+
+            cell.fill = {
+                type: 'pattern',
+                pattern: 'solid',
+                fgColor: { argb: brown }
+            };
+
+            cell.alignment = {
+                horizontal: 'center',
+                vertical: 'middle',
+                wrapText: true
+            };
+        });
+
+        // Report records
+        entries.forEach((entry, index) => {
+
+            const row = sheet.addRow([
+                String(entry[0] ?? ''),
+                String(entry[1] ?? ''),
+                String(entry[2] ?? ''),
+                String(entry[3] ?? ''),
+                bookingReport
+                    ? String(entry[4] ?? '')
+                    : Number(entry[4])
+            ]);
+
+            row.height = Math.min(
+                120,
+                Math.max(
+                    25,
+                    Math.ceil(
+                        String(entry[3] ?? '').length / 48
+                    ) * 15
+                )
+            );
+
+            row.eachCell(cell => {
+
+                cell.font = {
+                    name: 'Calibri',
+                    size: 11,
+                    color: { argb: dark }
+                };
+
+                cell.alignment = {
+                    vertical: 'middle',
+                    wrapText: true
+                };
+
+                cell.fill = {
+                    type: 'pattern',
+                    pattern: 'solid',
+                    fgColor: {
+                        argb: index % 2 === 0
+                            ? cream
+                            : 'FFFFFFFF'
+                    }
+                };
+
+                cell.border = {
+                    bottom: {
+                        style: 'thin',
+                        color: { argb: 'FFE2D4C8' }
+                    }
+                };
+            });
+
+            if (!bookingReport) {
+
+                row.getCell(5).numFmt =
+                    '"₱"#,##0.00';
+            }
+        });
+
+        const lastDataRow = 8 + entries.length;
+
+        // Table filters
+        sheet.autoFilter =
+            'A8:E' + lastDataRow;
+
+        sheet.addRow([]);
+
+        // Total records
+        const countRow = sheet.addRow([
+            bookingReport
+                ? 'Total Bookings'
+                : 'Total Transactions',
+            entries.length
+        ]);
+
+        countRow.font = {
+            bold: true,
+            color: { argb: dark }
+        };
+
+        // Total sales
+        if (!bookingReport) {
+
+            const totalRow = sheet.addRow([
+                'TOTAL SALES',
+                '',
+                '',
+                '',
+                {
+                    formula:
+                        'SUM(E9:E' + lastDataRow + ')',
+                    result: salesRevenue(entries)
+                }
+            ]);
+
+            sheet.mergeCells(
+                'A' + totalRow.number +
+                ':D' + totalRow.number
+            );
+
+            totalRow.height = 28;
+
+            totalRow.font = {
+                bold: true,
+                size: 13,
+                color: { argb: 'FFFFFFFF' }
+            };
+
+            for (let col = 1; col <= 5; col++) {
+
+                totalRow.getCell(col).fill = {
+                    type: 'pattern',
+                    pattern: 'solid',
+                    fgColor: { argb: brown }
+                };
+            }
+
+            totalRow.getCell(5).numFmt =
+                '"₱"#,##0.00';
+
+        } else {
+
+            sheet.addRow([
+                'Scheduled',
+                entries.filter(
+                    entry => entry[4] === 'Scheduled'
+                ).length
+            ]);
+
+            sheet.addRow([
+                'Completed',
+                entries.filter(
+                    entry => entry[4] === 'Completed'
+                ).length
+            ]);
+        }
+
+        sheet.addRow([]);
+
+        // Report footer
+        const footerRows = [
+            'Generated by: ' + generatedBy,
+            'Date and time generated: ' + generatedAt,
+            'Time zone: Asia/Manila',
+            'System-generated report — REMS'
+        ];
+
+        if (!bookingReport && selectedProductValue) {
+
+            footerRows.push(
+                'Amounts represent full matching transactions.'
+            );
+        }
+
+        footerRows.forEach(value => {
+
+            const row = sheet.addRow([value]);
+
+            sheet.mergeCells(
+                'A' + row.number +
+                ':E' + row.number
+            );
+
+            row.height = 20;
+
+            row.font = {
+                italic: true,
+                size: 10,
+                color: { argb: dark }
+            };
+        });
+
+        // Print settings
+        sheet.pageSetup = {
+            paperSize: 9,
+            orientation: 'landscape',
+            fitToPage: true,
+            fitToWidth: 1,
+            fitToHeight: 0,
+            printTitlesRow: '8:8'
+        };
+
+        sheet.pageSetup.printArea =
+            'A1:E' + sheet.rowCount;
+
+        // Download Excel
+        const buffer =
+            await workbook.xlsx.writeBuffer();
+
+        const blob = new Blob([buffer], {
+            type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        });
+
+        const url = URL.createObjectURL(blob);
+
+        const download = document.createElement('a');
+
+        download.href = url;
+
+        download.download =
+            'rems-' +
+            (bookingReport
+                ? 'bookings-'
+                : 'sales-') +
+            reportDate +
+            '.xlsx';
+
+        document.body.append(download);
+
+        download.click();
+
+        download.remove();
+
+        setTimeout(() => {
+            URL.revokeObjectURL(url);
+        }, 1000);
+
+        operationMessage.textContent =
+            'Excel report downloaded successfully.';
+
+    } catch (error) {
+
+        console.error(error);
+
+        operationMessage.textContent =
+            'Could not export Excel: ' +
+            error.message;
+
+    } finally {
+
+        if (activeOperation === 'Reports') {
+            renderOperation();
+        }
+    }
+}
+
+// Export PDF
+exportSalesPdfButton.addEventListener(
+    'click',
+    async () => {
+
+    if (
+        activeOperation !== 'Reports' ||
+        exportSalesPdfButton.disabled ||
+        isStaff
+    ) return;
+
+    const entries = filteredOperations()
+        .map(({ entry }) => entry);
+
+    if (!entries.length) return;
+
+    const bookingReport = Boolean(
+        selectedReportService(reportProduct.value)
+    );
+
+    const columns = bookingReport
+        ? bookingReportColumns
+        : sections.Reports.columns;
+
+    const title = bookingReport
+        ? 'SERVICE BOOKING REPORT'
+        : 'SALES REPORT';
+
+    // Report filters
+    const selectedProductLabel =
+        retail('#report-product-selection').textContent;
+
+    const selectedProductValue = reportProduct.value;
+    const selectedFrom = reportFrom.value;
+    const selectedTo = reportTo.value;
+    const selectedSearch = operationSearch.value.trim();
+    const reportDate = localDate();
+
+    const generatedBy =
+        admin.dataset.username || 'Admin';
+
+    const generatedAt =
+        new Intl.DateTimeFormat('en-PH', {
+            dateStyle: 'long',
+            timeStyle: 'medium',
+            timeZone: 'Asia/Manila'
+        }).format(new Date());
+
+    // Theme
+    const brown = [184, 75, 41];
+    const cream = [255, 243, 232];
+    const dark = [73, 51, 40];
+    const border = [226, 212, 200];
+
+    try {
+
+        const { jsPDF } = window.jspdf;
+
+        const pdf = new jsPDF({
+            orientation: 'landscape',
+            unit: 'mm',
+            format: 'a4'
+        });
+
+        const pageWidth =
+            pdf.internal.pageSize.getWidth();
+
+        const pageHeight =
+            pdf.internal.pageSize.getHeight();
+
+        const margin = 12;
+
+        const tableWidth =
+            pageWidth - margin * 2;
+
+        const widths = [
+            43,
+            48,
+            30,
+            115,
+            tableWidth - 236
+        ];
+
+        const bottom = pageHeight - 20;
+
+        let y = 12;
+
+        // Currency format
+        const money = value =>
+            'PHP ' +
+            Number(value).toLocaleString(
+                'en-PH',
+                {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2
+                }
+            );
+
+        // Official REMS logo
+        const reportLogo =
+            await getRemsReportLogo();
+
+        const logoSize = fitRemsReportLogo(
+            reportLogo,
+            42,
+            20
+        );
+
+        const logo = reportLogo.dataUrl;
+
+        // Report header
+        function drawHeader() {
+
+            y = 12;
+
+            pdf.addImage(
+                logo,
+                'PNG',
+                margin,
+                y + (20 - logoSize.height) / 2,
+                logoSize.width,
+                logoSize.height
+            );
+
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(18);
+            pdf.setTextColor(...brown);
+
+            pdf.text(
+                "REM'S PET SUPPLIES & ACCESSORIES SHOP",
+                pageWidth / 2,
+                20,
+                { align: 'center' }
+            );
+
+            pdf.setFont('helvetica', 'italic');
+            pdf.setFontSize(10);
+            pdf.setTextColor(...dark);
+
+            pdf.text(
+                'Quality goodies for your furbabies!',
+                pageWidth / 2,
+                27,
+                { align: 'center' }
+            );
+
+            y = 36;
+
+            // Report title
+            pdf.setFillColor(...brown);
+
+            pdf.rect(
+                margin,
+                y,
+                tableWidth,
+                11,
+                'F'
+            );
+
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(14);
+            pdf.setTextColor(255, 255, 255);
+
+            pdf.text(
+                title,
+                pageWidth / 2,
+                y + 7.3,
+                { align: 'center' }
+            );
+
+            y += 17;
+
+            pdf.setTextColor(...dark);
+            pdf.setFont('helvetica', 'normal');
+            pdf.setFontSize(10);
+
+            // Report filters
+            const filters = [
+                'Product / Service: ' +
+                    selectedProductLabel,
+
+                'Period: ' +
+                    (selectedFrom
+                        ? formatDay(selectedFrom)
+                        : 'Any date') +
+                    ' to ' +
+                    (selectedTo
+                        ? formatDay(selectedTo)
+                        : 'Any date'),
+
+                'Search filter: ' +
+                    (selectedSearch || 'None')
+            ];
+
+            filters.forEach(value => {
+
+                const lines = pdf.splitTextToSize(
+                    value,
+                    tableWidth - 4
+                );
+
+                lines.forEach(line => {
+
+                    pdf.text(line, margin, y);
+
+                    y += 5;
+                });
+            });
+
+            y += 2;
+
+            // Table headers
+            pdf.setFillColor(...brown);
+
+            pdf.rect(
+                margin,
+                y,
+                tableWidth,
+                10,
+                'F'
+            );
+
+            pdf.setTextColor(255, 255, 255);
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(10);
+
+            let x = margin;
+
+            columns.forEach((column, index) => {
+
+                pdf.text(
+                    column,
+                    x + widths[index] / 2,
+                    y + 6.5,
+                    { align: 'center' }
+                );
+
+                x += widths[index];
+            });
+
+            y += 10;
+        }
+
+        // New page
+        function newPage() {
+
+            pdf.addPage();
+
+            drawHeader();
+        }
+
+        drawHeader();
+
+        // Report table
+        entries.forEach((entry, index) => {
+
+            const values = [
+                String(entry[0] ?? ''),
+                String(entry[1] ?? ''),
+                formatDay(entry[2]),
+                String(entry[3] ?? ''),
+                bookingReport
+                    ? String(entry[4] ?? '')
+                    : money(entry[4])
+            ];
+
+            pdf.setFont('helvetica', 'normal');
+            pdf.setFontSize(9);
+
+            const cells = values.map(
+                (value, col) =>
+                    pdf.splitTextToSize(
+                        value,
+                        widths[col] - 6
+                    )
+            );
+
+            const lineCount = Math.max(
+                ...cells.map(lines => lines.length)
+            );
+
+            let offset = 0;
+
+            while (offset < lineCount) {
+
+                const availableLines = Math.floor(
+                    (bottom - y - 4) / 4.5
+                );
+
+                if (availableLines < 1) {
+
+                    newPage();
+
+                    continue;
+                }
+
+                const count = Math.min(
+                    lineCount - offset,
+                    availableLines
+                );
+
+                const rowHeight =
+                    count * 4.5 + 4;
+
+                const color = index % 2 === 0
+                    ? cream
+                    : [255, 255, 255];
+
+                pdf.setFillColor(...color);
+
+                pdf.rect(
+                    margin,
+                    y,
+                    tableWidth,
+                    rowHeight,
+                    'F'
+                );
+
+                pdf.setFont('helvetica', 'normal');
+                pdf.setFontSize(9);
+                pdf.setTextColor(...dark);
+
+                let x = margin;
+
+                cells.forEach((lines, col) => {
+
+                    lines.slice(
+                        offset,
+                        offset + count
+                    ).forEach((line, lineIndex) => {
+
+                        pdf.text(
+                            line,
+                            x + 3,
+                            y + 5 + lineIndex * 4.5
+                        );
+                    });
+
+                    x += widths[col];
+                });
+
+                pdf.setDrawColor(...border);
+
+                pdf.line(
+                    margin,
+                    y + rowHeight,
+                    pageWidth - margin,
+                    y + rowHeight
+                );
+
+                y += rowHeight;
+
+                offset += count;
+            }
+        });
+
+        // Space for totals
+        if (y + 62 > bottom) {
+            newPage();
+        }
+
+        y += 8;
+
+        pdf.setTextColor(...dark);
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(11);
+
+        pdf.text(
+            bookingReport
+                ? 'Total Bookings: ' + entries.length
+                : 'Total Transactions: ' + entries.length,
+            margin,
+            y
+        );
+
+        y += 8;
+
+        // Total sales
+        if (!bookingReport) {
+
+            pdf.setFillColor(...brown);
+
+            pdf.rect(
+                margin,
+                y,
+                tableWidth,
+                12,
+                'F'
+            );
+
+            pdf.setTextColor(255, 255, 255);
+            pdf.setFontSize(13);
+
+            pdf.text(
+                'TOTAL SALES',
+                margin + 5,
+                y + 8
+            );
+
+            pdf.text(
+                money(salesRevenue(entries)),
+                pageWidth - margin - 5,
+                y + 8,
+                { align: 'right' }
+            );
+
+            y += 12;
+
+        } else {
+
+            const scheduled = entries.filter(
+                entry => entry[4] === 'Scheduled'
+            ).length;
+
+            const completed = entries.filter(
+                entry => entry[4] === 'Completed'
+            ).length;
+
+            pdf.text(
+                'Scheduled: ' + scheduled,
+                margin,
+                y
+            );
+
+            y += 6;
+
+            pdf.text(
+                'Completed: ' + completed,
+                margin,
+                y
+            );
+
+            y += 6;
+        }
+
+        // Report footer
+        y += 10;
+
+        pdf.setTextColor(...dark);
+        pdf.setFont('helvetica', 'italic');
+        pdf.setFontSize(10);
+
+        const footer = [
+            'Generated by: ' + generatedBy,
+            'Date and time generated: ' + generatedAt,
+            'Time zone: Asia/Manila',
+            'System-generated report - REMS'
+        ];
+
+        if (!bookingReport && selectedProductValue) {
+
+            footer.push(
+                'Amounts represent full matching transactions.'
+            );
+        }
+
+        footer.forEach(value => {
+
+            const lines = pdf.splitTextToSize(
+                value,
+                tableWidth
+            );
+
+            lines.forEach(line => {
+
+                if (y > bottom) {
+
+                    pdf.addPage();
+
+                    y = margin;
+
+                    pdf.setFont('helvetica', 'italic');
+                    pdf.setFontSize(10);
+                    pdf.setTextColor(...dark);
+                }
+
+                pdf.text(line, margin, y);
+
+                y += 5;
+            });
+        });
+
+        // Page numbers
+        const totalPages = pdf.getNumberOfPages();
+
+        for (
+            let page = 1;
+            page <= totalPages;
+            page++
+        ) {
+
+            pdf.setPage(page);
+
+            pdf.setFont('helvetica', 'normal');
+            pdf.setFontSize(9);
+            pdf.setTextColor(...dark);
+            pdf.setDrawColor(...border);
+
+            pdf.line(
+                margin,
+                pageHeight - 15,
+                pageWidth - margin,
+                pageHeight - 15
+            );
+
+            pdf.text(
+                'REMS | ' + title,
+                margin,
+                pageHeight - 9
+            );
+
+            pdf.text(
+                'Page ' + page +
+                ' of ' + totalPages,
+                pageWidth - margin,
+                pageHeight - 9,
+                { align: 'right' }
+            );
+        }
+
+        // Download PDF
+        pdf.save(
+            'rems-' +
+            (bookingReport
+                ? 'bookings-'
+                : 'sales-') +
+            reportDate +
+            '.pdf'
+        );
+
+        operationMessage.textContent =
+            'PDF report downloaded successfully.';
+
+    } catch (error) {
+
+        console.error(error);
+
+        operationMessage.textContent =
+            'Could not export PDF: ' +
+            error.message;
     }
 });
+
 
 // Restores default operation filters and returns to the first result page.
 function resetOperations() {
@@ -1011,7 +2047,7 @@ document.addEventListener('rems:section', event => {
     operationMessage.textContent = '';
     retail('#operations-title').textContent = bookingPage ? 'Booking' : config.title;
     retail('#operations-intro').textContent = bookingPage ? 'Manage appointment requests from the customer portal.' : config.description;
-    operationAction.textContent = report ? 'Export CSV' : '+ ' + (activeOperation === scheduleName ? 'Schedule Appointment' : 'Add ' + config.noun);
+    operationAction.textContent = report ? 'Export Excel' : '+ ' + (activeOperation === scheduleName ? 'Schedule Appointment' : 'Add ' + config.noun);
     exportSalesPdfButton.hidden = !report;
     operationAction.hidden = isStaff ? activeOperation !== 'Pets' : activeOperation === 'Pets';
     operationAction.disabled = false;

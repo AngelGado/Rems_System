@@ -1557,10 +1557,178 @@ table {
     color: var(--rust);
 }
 
+/* Logout */
 .sidebar .logout-form {
     margin-top: auto;
 }
 
 .sidebar .logout-form .logout {
     margin-top: 0;
+}
+
+/* Official REMS Logo */
+.logo {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    max-width: 100%;
+    min-width: 0;
+    gap: 0;
+    line-height: normal;
+    text-decoration: none;
+}
+
+/* Logo image */
+.logo .brand-logo,
+.admin-brand .brand-logo {
+    display: block;
+    width: 220px !important;
+    max-width: 100% !important;
+    height: auto !important;
+    object-fit: contain;
+    margin: 0 auto;
+}
+
+/* Hide duplicate business name */
+.logo .logo-copy {
+    display: none;
+}
+
+/* Admin and Staff Sidebar */
+.sidebar {
+    min-width: 0;
+}
+
+.sidebar .admin-brand {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    padding: 20px 12px;
+    margin: 0;
+    box-sizing: border-box;
+}
+
+/* Sidebar logo container */
+.sidebar .logo {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    padding: 0;
+    margin: 0;
+}
+
+/* Sidebar logo size */
+.sidebar .logo .brand-logo,
+.sidebar .admin-brand .brand-logo {
+    width: 190px !important;
+    max-width: 100% !important;
+    height: auto !important;
+}
+
+/* Landing page */
+.welcome-header .logo {
+    max-width: 70%;
+}
+
+.welcome-header .logo .brand-logo {
+    width: 210px !important;
+    max-height: 78px;
+}
+
+/* Customer portal */
+.portal-header .logo,
+.customer-header .logo,
+.shop-header .logo {
+    max-width: 100%;
+}
+
+.portal-header .logo .brand-logo,
+.customer-header .logo .brand-logo,
+.shop-header .logo .brand-logo {
+    width: 200px !important;
+    max-height: 85px;
+}
+
+/* Maintenance page */
+.maintenance-page .logo {
+    justify-content: center;
+    width: 100%;
+    margin: 0 auto 20px;
+}
+
+.maintenance-page .logo .brand-logo {
+    width: 260px !important;
+}
+
+/* Login and Registration */
+dialog .logo {
+    justify-content: center;
+    margin: 0 auto 18px;
+}
+
+dialog .logo .brand-logo {
+    width: 180px !important;
+}
+
+/* Dashboard workspace */
+.workspace {
+    min-width: 0;
+    max-width: 100%;
+}
+
+/* Tablet */
+@media (max-width: 820px) {
+
+    .sidebar .logo .brand-logo,
+    .sidebar .admin-brand .brand-logo {
+        width: 160px !important;
+    }
+
+    .welcome-header .logo .brand-logo {
+        width: 180px !important;
+    }
+}
+
+/* Mobile */
+@media (max-width: 650px) {
+
+    .sidebar .admin-brand {
+        justify-content: flex-start;
+        padding: 12px;
+    }
+
+    .sidebar .logo {
+        justify-content: flex-start;
+    }
+
+    .sidebar .logo .brand-logo,
+    .sidebar .admin-brand .brand-logo {
+        width: 150px !important;
+        margin: 0;
+    }
+
+    .welcome-header .logo .brand-logo {
+        width: 165px !important;
+    }
+
+    .portal-header .logo .brand-logo,
+    .customer-header .logo .brand-logo,
+    .shop-header .logo .brand-logo {
+        width: 150px !important;
+    }
+
+    .maintenance-page .logo .brand-logo {
+        width: 200px !important;
+    }
+
+    dialog .logo .brand-logo {
+        width: 150px !important;
+    }
 }

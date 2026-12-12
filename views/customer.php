@@ -117,18 +117,69 @@ if (empty($isCustomer)) {
             </div>
         </section>
     </main>
-    <!-- The same receipt text is used for on-screen viewing, PDF output and browser printing. -->
-    <dialog class="portal-receipt" id="portal-receipt" aria-labelledby="portal-receipt-title">
-        <h2 id="portal-receipt-title">Pickup Order Receipt</h2>
-        <pre id="portal-receipt-details"></pre>
+
+  <!-- Customer Receipt -->
+<dialog class="portal-receipt" id="portal-receipt" aria-labelledby="portal-receipt-title">
+
+    <div class="portal-receipt-card modern-receipt">
+
+        <button type="button" class="close" aria-label="Close">×</button>
+
+        <div class="portal-receipt-header">
+            <div class="receipt-logo-wrap">
+                <?= logo() ?>
+            </div>
+
+            <h2 id="portal-receipt-title">Pickup Order Receipt</h2>
+
+            <p class="receipt-shop-name">Rem’s Pet Supplies &amp; Accessories Shop</p>
+
+            <p class="receipt-meta" id="portal-receipt-datetime"></p>
+        </div>
+
+        <div class="receipt-divider"></div>
+
+        <div class="portal-receipt-body" id="portal-receipt-content"></div>
+
+        <div class="portal-receipt-footer">
+            <p>Thank you for your reservation! Come back soon for more goodies for your furbabies.</p>
+        </div>
+
         <form method="dialog" class="portal-receipt-actions">
             <button class="filter" autofocus>Close</button>
             <button type="button" class="primary" id="portal-receipt-download">Download PDF</button>
             <button type="button" class="primary" id="portal-receipt-print">Print Receipt</button>
         </form>
-    </dialog>
-    <section class="portal-receipt-printout" aria-labelledby="portal-print-title">
-        <h1 id="portal-print-title">Pickup Order Receipt</h1>
-        <pre id="portal-print-details"></pre>
-    </section>
-</div>
+
+    </div>
+
+</dialog>
+
+<!-- Printable Receipt -->
+<section class="portal-receipt-printout" aria-labelledby="portal-print-title">
+
+    <div class="portal-receipt-paper modern-receipt">
+
+        <div class="portal-receipt-header">
+            <div class="receipt-logo-wrap">
+                <?= logo() ?>
+            </div>
+
+            <h1 id="portal-print-title">Pickup Order Receipt</h1>
+
+            <p class="receipt-shop-name">Rem’s Pet Supplies &amp; Accessories Shop</p>
+
+            <p class="receipt-meta" id="portal-print-datetime"></p>
+        </div>
+
+        <div class="receipt-divider"></div>
+
+        <div class="portal-receipt-body" id="portal-print-content"></div>
+
+        <div class="portal-receipt-footer">
+            <p>Thank you for your reservation! Come back soon for more goodies for your furbabies.</p>
+        </div>
+
+    </div>
+
+</section>

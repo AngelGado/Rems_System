@@ -13,7 +13,9 @@ $formatChangeTime = static fn(string $date): string =>
 ?>
 <div id="admin" data-role="super_admin">
     <aside class="sidebar">
-        <div class="admin-brand"><span aria-hidden="true">⌂<i>🐾</i></span><div><strong>Rem’s</strong><small>Pet Supplies &amp;<br>Accessories Shop</small></div></div>
+       <div class="admin-brand">
+    <?= logo() ?>
+</div>
         <!-- A GET parameter identifies the overview, history, account or audit page without changing shop state. -->
         <nav aria-label="Super Admin navigation">
             <form method="get">

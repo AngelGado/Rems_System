@@ -9,3 +9,7 @@
 /.qodo/
 /.env
 /.env.*
+
+.vs/
+.env
+*.credentials.php
